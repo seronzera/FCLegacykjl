@@ -9,13 +9,14 @@ local PENDING_TTL_MS = 120000
 local MESSAGES = {
     no_license = 'Não foi possível identificar sua licença Rockstar. Reinicie o FiveM.',
     no_discord = 'Abra o Discord (aplicativo) antes do FiveM para entrar na SP Capital.',
-    no_account = 'Você ainda não tem whitelist. Faça a sua no nosso Discord.',
-    pending = 'Sua whitelist está em análise. Acompanhe pelo Discord.',
-    rejected = 'Sua whitelist foi reprovada. Você pode tentar novamente pelo Discord após o prazo.',
+    pending = 'Você ainda não tem whitelist na SP Capital.\n\nSeu ID: %d\n\nEnvie este número no canal %s do nosso Discord e aguarde a liberação.',
+    rejected = 'Sua whitelist foi reprovada (ID: %d). Abra um ticket no Discord para saber como tentar de novo.',
     suspended = 'Sua conta está suspensa. Abra um ticket no Discord.',
     mismatch = 'Esta licença ou conta Discord já está vinculada a outra conta. Abra um ticket no Discord.',
     error = 'Erro ao verificar sua conta. Tente novamente em instantes.',
 }
+
+local WHITELIST_CHANNEL = GetConvar('spc_whitelist_channel', '#liberação')
 
 local function identifiersOf(src)
     local ids = {}
@@ -74,12 +75,19 @@ function SPC.checkAccount(ids, tokens)
         FROM accounts a LEFT JOIN staff s ON s.account_id = a.id
         WHERE a.license = ? OR a.discord_id = ?]], { ids.license, discordId })
     if not rows then return nil, 'error' end
-    if #rows == 0 then return nil, 'no_account' end
+    if #rows == 0 then
+        -- Liberação por ID (spec fila-whitelist §1.1): cria a conta pendente; a staff libera com /liberar
+        local id = DB.insert("INSERT INTO accounts (discord_id, license, whitelist_status) VALUES (?, ?, 'pending')",
+            { discordId, ids.license })
+        if not id then return nil, 'error' end
+        SPC.Log('connection', 'account_created', { license = ids.license, discord = ids.discord, accountId = DB.int(id) })
+        return nil, 'pending', nil, { id = id }
+    end
     if #rows > 1 then return nil, 'mismatch' end
 
     local acc = rows[1]
     if acc.discord_id ~= discordId or (acc.license and acc.license ~= ids.license) then return nil, 'mismatch' end
-    if acc.whitelist_status ~= 'approved' then return nil, acc.whitelist_status end
+    if acc.whitelist_status ~= 'approved' then return nil, acc.whitelist_status, nil, acc end
 
     ban = findBan(identifierList, DB.int(acc.id))
     if ban then return nil, 'ban', ban end
@@ -96,7 +104,7 @@ AddEventHandler('playerConnecting', function(_, _, deferrals)
     if not ids.license then return deferrals.done(MESSAGES.no_license) end
     if not ids.discord then return deferrals.done(MESSAGES.no_discord) end
 
-    local ok, acc, reason, ban = pcall(SPC.checkAccount, ids, SPC.tokensOf(src))
+    local ok, acc, reason, ban, info = pcall(SPC.checkAccount, ids, SPC.tokensOf(src))
     if not ok then
         SPC.Log('connection', 'error', { license = ids.license, error = tostring(acc) }, 'warn')
         return deferrals.done(MESSAGES.error)
@@ -104,7 +112,11 @@ AddEventHandler('playerConnecting', function(_, _, deferrals)
     if not acc then
         SPC.Log('connection', 'refused', { license = ids.license, discord = ids.discord, reason = reason,
             banId = ban and DB.int(ban.id) or nil })
-        return deferrals.done(reason == 'ban' and banMessage(ban) or MESSAGES[reason] or MESSAGES.error)
+        if reason == 'ban' then return deferrals.done(banMessage(ban)) end
+        if (reason == 'pending' or reason == 'rejected') and info then
+            return deferrals.done(MESSAGES[reason]:format(DB.int(info.id), WHITELIST_CHANNEL))
+        end
+        return deferrals.done(MESSAGES[reason] or MESSAGES.error)
     end
 
     local accountId = DB.int(acc.id)

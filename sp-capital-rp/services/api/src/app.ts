@@ -82,6 +82,28 @@ export function buildApp(deps: Deps): FastifyInstance {
     return { ...res, retryDays: wl.RETRY_DAYS };
   });
 
+  // Liberação por ID ---------------------------------------------------------
+  app.get('/v1/whitelist/accounts/:id', async (req) => {
+    const q = z.object({ staffDiscordId: DiscordId }).parse(req.query);
+    await wl.requireStaff(deps.db, q.staffDiscordId, 'whitelist.review');
+    return wl.getAccount(deps.db, Id.parse((req.params as any).id));
+  });
+
+  app.post('/v1/whitelist/accounts/:id/approve', async (req) => {
+    const staff = await staffOf(req.body, 'whitelist.review');
+    const res = await wl.approveAccount(deps.db, staff, Id.parse((req.params as any).id));
+    const commandId = await refresh(res.discordId, `staff:${staff.accountId}`);
+    return { ...res, commandId };
+  });
+
+  app.post('/v1/whitelist/accounts/:id/reject', async (req) => {
+    const staff = await staffOf(req.body, 'whitelist.review');
+    const reason = z.string().trim().min(5).max(500).parse((req.body as any)?.reason);
+    const res = await wl.rejectAccount(deps.db, staff, Id.parse((req.params as any).id), reason);
+    await refresh(res.discordId, `staff:${staff.accountId}`);
+    return res;
+  });
+
   app.get('/v1/server/status', async () => ({ online: await deps.redis.sCard('spc:online') }));
 
   return app;

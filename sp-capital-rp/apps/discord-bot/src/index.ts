@@ -1,6 +1,6 @@
 // Bot de whitelist da SP Capital. Spec: docs/sp-capital-rp/specs/api-e-bot-whitelist.md
 import {
-  ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, Client, EmbedBuilder, Events, GatewayIntentBits,
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, Client, EmbedBuilder, Events, GatewayIntentBits, PermissionFlagsBits,
   ModalBuilder, TextInputBuilder, TextInputStyle,
   type ButtonInteraction, type ChatInputCommandInteraction, type ModalSubmitInteraction, type TextChannel,
 } from 'discord.js';
@@ -118,6 +118,44 @@ async function rejectWithReason(i: ModalSubmitInteraction) {
   return i.editReply('Whitelist reprovada.');
 }
 
+async function giveCitizen(discordId: string, reason: string) {
+  try {
+    const guild = await client.guilds.fetch(cfg.DISCORD_GUILD_ID);
+    await (await guild.members.fetch(discordId)).roles.add(cfg.ROLE_CITIZEN_ID, reason);
+    return true;
+  } catch { return false; }
+}
+
+async function liberar(i: ChatInputCommandInteraction) {
+  const id = i.options.getInteger('id', true);
+  await i.deferReply();
+  const res = await api.approveAccount(id, i.user.id);
+  if (!res.ok) return i.editReply(wl.accountErrorMessage(res.data.error, res.data));
+  const role = await giveCitizen(res.data.discordId, `Whitelist ID ${id} liberada por ${i.user.tag}`);
+  await dm(res.data.discordId, '✅ Sua whitelist da SP Capital foi **liberada**! Já pode entrar na cidade.');
+  return i.editReply(`✅ ID **${id}** liberado (<@${res.data.discordId}>).` + (role ? '' : '\n⚠️ Não consegui dar o cargo Cidadão (a pessoa está no servidor?).'));
+}
+
+async function negar(i: ChatInputCommandInteraction) {
+  const id = i.options.getInteger('id', true);
+  const motivo = i.options.getString('motivo', true);
+  await i.deferReply({ ephemeral: true });
+  const res = await api.rejectAccount(id, i.user.id, motivo);
+  if (!res.ok) return i.editReply(wl.accountErrorMessage(res.data.error, res.data));
+  await dm(res.data.discordId, `❌ Sua whitelist da SP Capital foi negada.\nMotivo: ${motivo}`);
+  return i.editReply(`ID **${id}** negado.`);
+}
+
+async function consultar(i: ChatInputCommandInteraction) {
+  const id = i.options.getInteger('id', true);
+  const res = await api.getAccount(id, i.user.id);
+  if (!res.ok) return i.reply({ content: wl.accountErrorMessage(res.data.error), ephemeral: true });
+  const d = res.data;
+  const created = Math.floor(new Date(d.createdAt).getTime() / 1000);
+  return i.reply({ ephemeral: true, content:
+    `**ID ${d.id}** · <@${d.discordId}>\nSituação: ${wl.statusLabel(d.status)}\nCriada: <t:${created}:R> · Personagens: ${d.characters}\nConta Discord com ${wl.accountAgeDays(d.discordId)} dia(s)` });
+}
+
 async function status(i: ChatInputCommandInteraction) {
   const res = await api.status();
   await i.reply({ content: res.ok ? `🏙️ SP Capital online — **${res.data.online}** jogador(es) na cidade.` : 'Servidor indisponível no momento.', ephemeral: true });
@@ -126,7 +164,7 @@ async function status(i: ChatInputCommandInteraction) {
 client.once(Events.ClientReady, async (c) => {
   console.log(`[bot] conectado como ${c.user.tag}`);
   const guild = await c.guilds.fetch(cfg.DISCORD_GUILD_ID);
-  await guild.commands.set([{ name: 'status', description: 'Status da cidade (jogadores online)' }]);
+  await guild.commands.set(wl.slashCommands(PermissionFlagsBits.ManageRoles) as any);
   await ensureFormMessage();
 });
 
@@ -137,6 +175,9 @@ client.on(Events.InteractionCreate, async (i) => {
     if (i.isModalSubmit() && i.customId === MODAL_ID) return await submitForm(i);
     if (i.isModalSubmit() && i.customId.startsWith('wl:rejectReason:')) return await rejectWithReason(i);
     if (i.isChatInputCommand() && i.commandName === 'status') return await status(i);
+    if (i.isChatInputCommand() && i.commandName === 'liberar') return await liberar(i);
+    if (i.isChatInputCommand() && i.commandName === 'negar') return await negar(i);
+    if (i.isChatInputCommand() && i.commandName === 'wl') return await consultar(i);
   } catch (e) {
     console.error('[bot] erro na interação', e);
     if (i.isRepliable()) {

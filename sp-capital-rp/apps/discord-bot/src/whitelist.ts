@@ -42,6 +42,42 @@ const ERRORS: Record<string, string> = {
   invalid_body: 'Respostas inválidas. Revise e tente de novo.',
 };
 
+const ACCOUNT_ERRORS: Record<string, string> = {
+  not_found: 'Não existe conta com esse ID. Peça para a pessoa tentar entrar na cidade e mandar o ID que aparece.',
+  forbidden: 'Você não tem permissão para liberar whitelist.',
+  invalid_body: 'Dados inválidos (o motivo precisa de pelo menos 5 caracteres).',
+};
+
+const STATUS_LABEL: Record<string, string> = {
+  pending: '⏳ aguardando liberação', approved: '✅ liberada', rejected: '❌ negada', suspended: '⛔ suspensa',
+};
+
+/** Mensagem de erro dos comandos por ID. `invalid_state` explica o estado atual da conta. */
+export function accountErrorMessage(code: string | undefined, extra: Record<string, unknown> = {}) {
+  if (code === 'invalid_state') {
+    const st = String(extra.status ?? '');
+    if (st === 'approved') return 'Esse ID já está liberado.';
+    if (st === 'suspended') return 'Essa conta está suspensa: a revisão é feita pelo painel da staff.';
+    return `Não é possível fazer isso com essa conta agora (${STATUS_LABEL[st] ?? st}).`;
+  }
+  return (code && ACCOUNT_ERRORS[code]) || 'Algo deu errado. Tente novamente em instantes.';
+}
+
+export function statusLabel(status: string) { return STATUS_LABEL[status] ?? status; }
+
+/** Definição dos comandos de barra (registrados no servidor do Discord). */
+export function slashCommands(manageRolesPermission: bigint) {
+  const id = { name: 'id', description: 'ID que aparece para a pessoa ao tentar entrar na cidade', type: 4, required: true, min_value: 1 };
+  const staffOnly = manageRolesPermission.toString();
+  return [
+    { name: 'status', description: 'Status da cidade (jogadores online)' },
+    { name: 'liberar', description: 'Libera a whitelist pelo ID', options: [id], default_member_permissions: staffOnly },
+    { name: 'negar', description: 'Nega a whitelist pelo ID', default_member_permissions: staffOnly,
+      options: [id, { name: 'motivo', description: 'Motivo (fica registrado)', type: 3, required: true, min_length: 5, max_length: 500 }] },
+    { name: 'wl', description: 'Consulta uma whitelist pelo ID', options: [id], default_member_permissions: staffOnly },
+  ];
+}
+
 export function errorMessage(code: string | undefined, extra: Record<string, unknown> = {}) {
   let msg = (code && ERRORS[code]) || 'Algo deu errado. Tente novamente em instantes.';
   if (typeof extra.retryAfter === 'string') {

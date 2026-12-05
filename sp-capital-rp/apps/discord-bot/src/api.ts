@@ -27,6 +27,16 @@ export class SpcApi {
   reject(id: number, staffDiscordId: string, reason: string) {
     return this.req<{ discordId: string }>('POST', `/v1/whitelist/applications/${id}/reject`, { staffDiscordId, reason });
   }
+  getAccount(id: number, staffDiscordId: string) {
+    return this.req<{ id: number; discordId: string; status: string; createdAt: string; characters: number }>(
+      'GET', `/v1/whitelist/accounts/${id}?staffDiscordId=${encodeURIComponent(staffDiscordId)}`);
+  }
+  approveAccount(id: number, staffDiscordId: string) {
+    return this.req<{ accountId: number; discordId: string }>('POST', `/v1/whitelist/accounts/${id}/approve`, { staffDiscordId });
+  }
+  rejectAccount(id: number, staffDiscordId: string, reason: string) {
+    return this.req<{ accountId: number; discordId: string }>('POST', `/v1/whitelist/accounts/${id}/reject`, { staffDiscordId, reason });
+  }
   status() {
     return this.req<{ online: number }>('GET', '/v1/server/status');
   }

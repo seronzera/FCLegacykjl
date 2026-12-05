@@ -21,6 +21,9 @@ exec secrets.cfg
 #   set spc_redis_url "redis://10.0.0.5:6379"
 #   set spc_bridge_secret "..."
 
+# Canal do Discord mostrado a quem ainda não tem whitelist ("Seu ID: N — envie no canal ...")
+set spc_whitelist_channel "#liberação"
+
 # Desenvolvimento local apenas (comandos /spc_criar, /spc_entrar...). NUNCA em produção.
 setr spc_dev 0
 

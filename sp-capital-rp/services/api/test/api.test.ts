@@ -150,3 +150,54 @@ describe('status e protocolo', () => {
     expect(verify(JSON.stringify(e), SECRET, Date.now(), new ReplayCache()).error).toBe('invalid_signature');
   });
 });
+
+describe('liberação por ID', () => {
+  const NEW = '400000000000000005';
+  let id = 0;
+
+  beforeAll(async () => {
+    // Simula o que o spc_core faz quando alguém sem conta tenta entrar
+    const [r] = await db.query<any>("INSERT INTO accounts (discord_id, license, whitelist_status) VALUES (?, 'license:nova', 'pending')", [NEW]);
+    id = r.insertId;
+    await db.query("INSERT INTO whitelist_applications (discord_id, answers) VALUES (?, '{\"a\":\"b\"}')", [NEW]);
+  });
+
+  it('consulta por ID exige staff', async () => {
+    expect((await call('GET', `/v1/whitelist/accounts/${id}?staffDiscordId=300000000000000004`)).statusCode).toBe(403);
+    const r = await call('GET', `/v1/whitelist/accounts/${id}?staffDiscordId=${STAFF}`);
+    expect(r.json()).toMatchObject({ id, discordId: NEW, status: 'pending', characters: 0 });
+  });
+
+  it('/liberar aprova a conta, resolve a candidatura aberta e envia account.refresh', async () => {
+    commands.length = 0;
+    const r = await call('POST', `/v1/whitelist/accounts/${id}/approve`, { staffDiscordId: STAFF });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toMatchObject({ accountId: id, discordId: NEW });
+    const [acc] = await db.query<RowDataPacket[]>('SELECT whitelist_status FROM accounts WHERE id = ?', [id]);
+    expect(acc[0]?.whitelist_status).toBe('approved');
+    const [apps] = await db.query<RowDataPacket[]>('SELECT status FROM whitelist_applications WHERE discord_id = ?', [NEW]);
+    expect(apps[0]?.status).toBe('approved');
+    await new Promise((res) => setTimeout(res, 200));
+    const v = verify(commands[0], SECRET, Date.now(), new ReplayCache());
+    expect(v.cmd).toMatchObject({ type: 'account.refresh', payload: { discordId: NEW } });
+  });
+
+  it('liberar de novo → invalid_state; ID inexistente → 404', async () => {
+    expect((await call('POST', `/v1/whitelist/accounts/${id}/approve`, { staffDiscordId: STAFF })).json())
+      .toMatchObject({ error: 'invalid_state', status: 'approved' });
+    expect((await call('POST', '/v1/whitelist/accounts/999999/approve', { staffDiscordId: STAFF })).statusCode).toBe(404);
+  });
+
+  it('/negar exige motivo e só vale para pendentes', async () => {
+    const [r] = await db.query<any>("INSERT INTO accounts (discord_id, whitelist_status) VALUES ('400000000000000006', 'pending')");
+    expect((await call('POST', `/v1/whitelist/accounts/${r.insertId}/reject`, { staffDiscordId: STAFF })).statusCode).toBe(400);
+    expect((await call('POST', `/v1/whitelist/accounts/${r.insertId}/reject`, { staffDiscordId: STAFF, reason: 'Conta alternativa' })).statusCode).toBe(200);
+    // Negado pode ser liberado depois (revisão)
+    expect((await call('POST', `/v1/whitelist/accounts/${r.insertId}/approve`, { staffDiscordId: STAFF })).statusCode).toBe(200);
+  });
+
+  it('conta suspensa não é liberada por /liberar', async () => {
+    const [r] = await db.query<any>("INSERT INTO accounts (discord_id, whitelist_status) VALUES ('400000000000000007', 'suspended')");
+    expect((await call('POST', `/v1/whitelist/accounts/${r.insertId}/approve`, { staffDiscordId: STAFF })).json().error).toBe('invalid_state');
+  });
+});

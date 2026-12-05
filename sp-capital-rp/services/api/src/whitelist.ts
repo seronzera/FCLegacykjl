@@ -105,3 +105,59 @@ export function reject(db: Pool, staff: Staff, id: number, reason: string) {
     return { discordId: app.discord_id as string };
   });
 }
+
+// ---------------------------------------------------------------------------
+// Liberação por ID (spec fila-whitelist §1.1): o jogador vê "Seu ID: N" ao tentar entrar.
+// ---------------------------------------------------------------------------
+
+export async function getAccount(db: Pool, id: number) {
+  const [rows] = await db.query<Row[]>(
+    `SELECT id, discord_id, whitelist_status, DATE_FORMAT(created_at, '%Y-%m-%dT%H:%i:%sZ') AS created_at,
+            (SELECT COUNT(*) FROM characters c WHERE c.account_id = accounts.id AND c.deleted_at IS NULL) AS characters
+     FROM accounts WHERE id = ?`, [id]);
+  const r = rows[0];
+  if (!r) throw new HttpError(404, 'not_found');
+  return { id: Number(r.id), discordId: r.discord_id as string, status: r.whitelist_status as string,
+    createdAt: r.created_at as string, characters: Number(r.characters) };
+}
+
+/** Executa `fn` com a conta bloqueada e exige um dos estados permitidos. */
+async function withAccount<T>(db: Pool, id: number, allowed: string[],
+  fn: (conn: PoolConnection, acc: Row) => Promise<T>): Promise<T> {
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [rows] = await conn.query<Row[]>('SELECT id, discord_id, whitelist_status FROM accounts WHERE id = ? FOR UPDATE', [id]);
+    const acc = rows[0];
+    if (!acc) throw new HttpError(404, 'not_found');
+    if (!allowed.includes(acc.whitelist_status)) throw new HttpError(409, 'invalid_state', { status: acc.whitelist_status });
+    const result = await fn(conn, acc);
+    await conn.commit();
+    return result;
+  } catch (e) {
+    await conn.rollback().catch(() => {});
+    throw e;
+  } finally {
+    conn.release();
+  }
+}
+
+export function approveAccount(db: Pool, staff: Staff, id: number) {
+  return withAccount(db, id, ['pending', 'rejected'], async (conn, acc) => {
+    await conn.query("UPDATE accounts SET whitelist_status = 'approved' WHERE id = ?", [id]);
+    // Candidaturas abertas do mesmo Discord ficam resolvidas junto
+    await conn.query(
+      "UPDATE whitelist_applications SET status = 'approved', reviewer_account_id = ? WHERE discord_id = ? AND status IN ('pending','interview')",
+      [staff.accountId, acc.discord_id]);
+    await audit(conn, staff, 'whitelist.approve_id', `account:${id}`, { discordId: acc.discord_id, from: acc.whitelist_status });
+    return { accountId: id, discordId: acc.discord_id as string };
+  });
+}
+
+export function rejectAccount(db: Pool, staff: Staff, id: number, reason: string) {
+  return withAccount(db, id, ['pending'], async (conn, acc) => {
+    await conn.query("UPDATE accounts SET whitelist_status = 'rejected' WHERE id = ?", [id]);
+    await audit(conn, staff, 'whitelist.reject_id', `account:${id}`, { discordId: acc.discord_id, reason });
+    return { accountId: id, discordId: acc.discord_id as string };
+  });
+}

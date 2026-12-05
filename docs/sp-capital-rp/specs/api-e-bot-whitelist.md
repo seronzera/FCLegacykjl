@@ -1,6 +1,6 @@
 # Spec: API mínima e Bot de Whitelist
 
-**Status:** APROVADO · **Versão:** 1.0 · **Dono:** Dev Web · **Fase:** F1 · **Prioridade:** P0
+**Status:** APROVADO · **Versão:** 1.1 · **Dono:** Dev Web · **Fase:** F1 · **Prioridade:** P0
 
 ## 1. Objetivo
 Fechar o ciclo **Discord → whitelist → entrada na cidade** sem acesso manual ao banco.
@@ -18,6 +18,9 @@ Login de staff via Discord OAuth2 + 2FA é do painel (F2). Ações de staff vind
 | `POST /v1/whitelist/applications/:id/interview` | Marca para entrevista | `whitelist.review` |
 | `POST /v1/whitelist/applications/:id/approve` | Aprova | `whitelist.review`; cria/atualiza `accounts` (`approved`) numa transação; publica `account.refresh` assinado |
 | `POST /v1/whitelist/applications/:id/reject` | Reprova | `whitelist.review`; `retry_after = agora + 7 dias`; motivo obrigatório |
+| `GET /v1/whitelist/accounts/:id?staffDiscordId=` | `/wl` (consulta por ID) | `whitelist.review` |
+| `POST /v1/whitelist/accounts/:id/approve` | `/liberar` (liberação por ID — [fila-whitelist.md](fila-whitelist.md) §1.1) | `whitelist.review`; só de `pending`/`rejected`; auditoria; `account.refresh` |
+| `POST /v1/whitelist/accounts/:id/reject` | `/negar` | `whitelist.review`; motivo obrigatório |
 | `GET /v1/server/status` | `/status` do bot | Jogadores online (contagem de sessões via evento `spc:evt` agregado no Redis) |
 
 - Toda ação de staff grava `audit_log`.
@@ -35,6 +38,7 @@ da config do `spc_core` — fonte única).
 | Botões de revisão | Chamam a API com `staffDiscordId` do clicador; **Reprovar** abre modal de motivo; o cartão é atualizado com o resultado |
 | Aprovação | Bot dá o cargo `Cidadão` e envia DM ao jogador |
 | `/status` | Jogadores online e status do servidor |
+| `/liberar id:N` · `/negar id:N motivo` · `/wl id:N` | Liberação por ID; visível só para quem pode gerenciar cargos, mas a permissão real é conferida pela API |
 | Conta Discord com < 30 dias | Cartão recebe aviso "conta recente" para revisão extra |
 
 Configuração por variáveis de ambiente: `DISCORD_TOKEN`, `DISCORD_GUILD_ID`, `CHANNEL_FORM_ID`,

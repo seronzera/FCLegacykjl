@@ -27,6 +27,7 @@ json = { encode = function(v) return jsonEncode(v) end, decode = function(s) ret
 
 function GetGameTimer() Fake.now = Fake.now + 1; return Fake.now end
 function GetConvarInt() return 0 end
+function GetConvar(_, default) return default end
 function GetResourceState() return 'missing' end
 function GetInvokingResource() return 'test_resource' end
 function GetCurrentResourceName() return 'spc_core' end

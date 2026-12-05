@@ -15,7 +15,7 @@ Monorepo da cidade (ADR-0009). Documentação, specs e decisões ficam em [`../d
 | `spc_hud` — vida, colete, fome, sede, estresse, voz, rádio, rua, velocímetro | [hud](../docs/sp-capital-rp/specs/hud.md) | ✅ NUI testada no navegador |
 | Inventário — ponte `spc` do `ox_inventory`, itens, kit inicial | [inventario](../docs/sp-capital-rp/specs/inventario.md) | ✅ código; depende do FXServer |
 | API (`services/api`) — whitelist e status | [api-e-bot-whitelist](../docs/sp-capital-rp/specs/api-e-bot-whitelist.md) | ✅ testada contra MariaDB e Redis |
-| Bot do Discord (`apps/discord-bot`) — formulário, revisão, cargo, `/status` | [api-e-bot-whitelist](../docs/sp-capital-rp/specs/api-e-bot-whitelist.md) | ✅ tipos e lógica testados; falta rodar num Discord real |
+| Bot do Discord (`apps/discord-bot`) — formulário, revisão, cargo, `/status`, **`/liberar` · `/negar` · `/wl` por ID** | [api-e-bot-whitelist](../docs/sp-capital-rp/specs/api-e-bot-whitelist.md) | ✅ tipos e lógica testados; falta rodar num Discord real |
 | `spc_needs` — fome, sede e estresse decididos no servidor; comida/bebida pelo `ox_inventory` | [necessidades](../docs/sp-capital-rp/specs/necessidades.md) | ✅ testado (integração) |
 | `spc_bank` — agências, caixas, saque, depósito, PIX com imposto, extrato | [banco](../docs/sp-capital-rp/specs/banco.md) | ✅ testado (integração) |
 | Veículos, DETRAN, hospital, polícia/MDT, celular | specs da Fase 2 | 📝 especificado, a implementar |

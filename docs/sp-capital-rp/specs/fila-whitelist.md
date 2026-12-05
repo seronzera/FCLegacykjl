@@ -1,6 +1,6 @@
 # Spec: Whitelist e Fila (`spc_queue` + bot)
 
-**Status:** APROVADO · **Versão:** 1.0 · **Dono:** Lead Dev + Dev Web · **Revisores:** CTO, Head de Staff
+**Status:** APROVADO · **Versão:** 1.1 · **Dono:** Lead Dev + Dev Web · **Revisores:** CTO, Head de Staff
 **Fase:** F1 (whitelist) / F3 (fila com prioridade) · **Prioridade:** P0
 
 ## 1. Whitelist (fonte da verdade: banco)
@@ -13,6 +13,22 @@
 
 Estados de `whitelist_applications.status`: `pending → interview → approved | rejected`.
 Reprovação: nova tentativa liberada após 7 dias (`retry_after`).
+
+## 1.1 Liberação por ID (modo rápido, v1.1)
+
+Fluxo alternativo, compatível com o formulário (os dois podem estar ativos):
+
+1. Jogador sem conta tenta entrar → o `spc_core` cria `accounts` com `whitelist_status = 'pending'`
+   (com `discord_id` e `license`) e recusa a conexão mostrando **"Seu ID: N"** e o canal de liberação.
+   Conta `pending` que tenta de novo vê o mesmo ID (nenhuma conta nova é criada).
+2. Staff com `whitelist.review` usa `/liberar id:N` no Discord.
+3. Bot → `POST /v1/whitelist/accounts/:id/approve` → conta `approved` (candidaturas abertas do mesmo Discord
+   também são marcadas `approved`), auditoria e `account.refresh`. O bot dá o cargo `Cidadão` e avisa por DM.
+4. `/negar id:N motivo` marca a conta como `rejected` (a próxima conexão mostra "reprovada"); `/wl id:N` mostra
+   dono, status e data de criação.
+
+Regras: só contas `pending` ou `rejected` podem ser liberadas (`suspended` exige revisão manual pelo painel);
+o ID é o `accounts.id`, sequencial e sem dado pessoal.
 
 ## 2. Fila (F3, antes do beta de 250 jogadores)
 

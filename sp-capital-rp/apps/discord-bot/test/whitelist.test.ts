@@ -49,3 +49,28 @@ describe('cliente da API', () => {
     expect(JSON.parse(seen.init.body)).toEqual({ discordId: '123456789012345678', answers: { a: 'b' } });
   });
 });
+
+describe('liberação por ID', () => {
+  it('comandos de barra: /liberar, /negar e /wl só para quem gerencia cargos', () => {
+    const cmds = wl.slashCommands(268435456n);
+    const byName = Object.fromEntries(cmds.map((c: any) => [c.name, c]));
+    expect(Object.keys(byName).sort()).toEqual(['liberar', 'negar', 'status', 'wl']);
+    expect(byName.liberar.default_member_permissions).toBe('268435456');
+    expect(byName.status.default_member_permissions).toBeUndefined();
+    expect(byName.negar.options.map((o: any) => o.name)).toEqual(['id', 'motivo']);
+    for (const c of cmds as any[]) expect(c.description.length).toBeLessThanOrEqual(100);
+  });
+  it('mensagens explicam o estado da conta', () => {
+    expect(wl.accountErrorMessage('invalid_state', { status: 'approved' })).toBe('Esse ID já está liberado.');
+    expect(wl.accountErrorMessage('invalid_state', { status: 'suspended' })).toMatch(/painel/);
+    expect(wl.accountErrorMessage('not_found')).toMatch(/tentar entrar/);
+  });
+  it('cliente chama a rota de liberação com o staff', async () => {
+    let seen: any;
+    const fake = (async (url: string, init: any) => { seen = { url, init }; return new Response('{"accountId":57,"discordId":"1"}', { status: 200 }); }) as unknown as typeof fetch;
+    const r = await new SpcApi('http://api', 'tok', fake).approveAccount(57, '123456789012345678');
+    expect(r.ok).toBe(true);
+    expect(seen.url).toBe('http://api/v1/whitelist/accounts/57/approve');
+    expect(JSON.parse(seen.init.body)).toEqual({ staffDiscordId: '123456789012345678' });
+  });
+});
